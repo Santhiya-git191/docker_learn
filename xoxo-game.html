@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>XOXO Game</title>
+<style>
+  :root {
+    --bg: #14172b;
+    --panel: #1f2340;
+    --cell: #2a2f55;
+    --cell-hover: #353b6b;
+    --x: #ff6b81;
+    --o: #4fd1c5;
+    --text: #e8eaf6;
+    --muted: #8f94c0;
+    --win: #ffd166;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at top, #232a55, var(--bg) 70%);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    padding: 16px;
+  }
+  .game {
+    background: var(--panel);
+    border-radius: 20px;
+    padding: 28px;
+    width: 100%;
+    max-width: 400px;
+    box-shadow: 0 20px 50px rgba(0,0,0,.45);
+    text-align: center;
+  }
+  h1 {
+    font-size: 2rem;
+    letter-spacing: 4px;
+    margin-bottom: 18px;
+  }
+  h1 .x { color: var(--x); }
+  h1 .o { color: var(--o); }
+  .modes {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .modes button {
+    flex: 1;
+    padding: 9px 0;
+    border: 2px solid var(--cell);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 10px;
+    font-size: .9rem;
+    cursor: pointer;
+    transition: .2s;
+  }
+  .modes button.active {
+    border-color: var(--o);
+    color: var(--text);
+    background: rgba(79,209,197,.12);
+  }
+  .scoreboard {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .score {
+    flex: 1;
+    background: var(--cell);
+    border-radius: 10px;
+    padding: 8px 4px;
+    font-size: .8rem;
+    color: var(--muted);
+  }
+  .score b { display: block; font-size: 1.4rem; margin-top: 2px; }
+  .score.px b { color: var(--x); }
+  .score.po b { color: var(--o); }
+  .score.pd b { color: var(--text); }
+  .status {
+    height: 28px;
+    font-size: 1.1rem;
+    margin-bottom: 14px;
+    font-weight: 600;
+  }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .cell {
+    aspect-ratio: 1;
+    background: var(--cell);
+    border: none;
+    border-radius: 14px;
+    font-size: 3.2rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .15s, transform .1s;
+    color: var(--text);
+  }
+  .cell:hover:not(:disabled) { background: var(--cell-hover); transform: scale(1.04); }
+  .cell:disabled { cursor: not-allowed; }
+  .cell.x { color: var(--x); }
+  .cell.o { color: var(--o); }
+  .cell.pop { animation: pop .25s ease; }
+  .cell.win {
+    background: rgba(255,209,102,.18);
+    box-shadow: 0 0 0 3px var(--win) inset;
+    animation: pulse .8s ease infinite alternate;
+  }
+  @keyframes pop {
+    0% { transform: scale(.4); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes pulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.06); }
+  }
+  .actions { display: flex; gap: 10px; }
+  .actions button {
+    flex: 1;
+    padding: 11px 0;
+    border: none;
+    border-radius: 10px;
+    font-size: .95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter .2s;
+  }
+  .actions button:hover { filter: brightness(1.15); }
+  #restart { background: var(--o); color: #0d2b28; }
+  #reset { background: var(--cell); color: var(--text); }
+</style>
+</head>
+<body>
+  <div class="game">
+    <h1><span class="x">X</span><span class="o">O</span><span class="x">X</span><span class="o">O</span></h1>
+
+    <div class="modes">
+      <button id="mode-pvp" class="active">2 Players</button>
+      <button id="mode-easy">vs CPU (Easy)</button>
+      <button id="mode-hard">vs CPU (Unbeatable)</button>
+    </div>
+
+    <div class="scoreboard">
+      <div class="score px">Player X<b id="score-x">0</b></div>
+      <div class="score pd">Draws<b id="score-d">0</b></div>
+      <div class="score po">Player O<b id="score-o">0</b></div>
+    </div>
+
+    <div class="status" id="status"></div>
+    <div class="board" id="board"></div>
+
+    <div class="actions">
+      <button id="restart">New Round</button>
+      <button id="reset">Reset Scores</button>
+    </div>
+  </div>
+
+<script>
+  const LINES = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+
+  const boardEl = document.getElementById('board');
+  const statusEl = document.getElementById('status');
+  const scores = { X: 0, O: 0, D: 0 };
+  let board, current, over, mode = 'pvp', cpuTimer = null;
+  let starter = 'X';
+
+  // Build cells once
+  const cells = [];
+  for (let i = 0; i < 9; i++) {
+    const b = document.createElement('button');
+    b.className = 'cell';
+    b.setAttribute('aria-label', 'Cell ' + (i + 1));
+    b.addEventListener('click', () => humanMove(i));
+    boardEl.appendChild(b);
+    cells.push(b);
+  }
+
+  function newRound() {
+    clearTimeout(cpuTimer);
+    board = Array(9).fill(null);
+    current = starter;
+    over = false;
+    cells.forEach(c => {
+      c.textContent = '';
+      c.className = 'cell';
+      c.disabled = false;
+    });
+    updateStatus();
+    // CPU plays O, so if it's O's turn at start in CPU mode, let it move
+    if (mode !== 'pvp' && current === 'O') scheduleCpu();
+  }
+
+  function updateStatus(msg) {
+    if (msg) { statusEl.textContent = msg; return; }
+    const who = current === 'X' ? 'X' : 'O';
+    statusEl.textContent = (mode !== 'pvp' && current === 'O')
+      ? 'CPU is thinking...'
+      : `Player ${who}'s turn`;
+    statusEl.style.color = current === 'X' ? 'var(--x)' : 'var(--o)';
+  }
+
+  function humanMove(i) {
+    if (over || board[i]) return;
+    if (mode !== 'pvp' && current === 'O') return; // CPU's turn
+    place(i);
+  }
+
+  function place(i) {
+    board[i] = current;
+    const c = cells[i];
+    c.textContent = current;
+    c.classList.add(current.toLowerCase(), 'pop');
+    c.disabled = true;
+
+    const win = getWinner(board);
+    if (win) return endGame(win);
+    if (board.every(Boolean)) return endGame(null);
+
+    current = current === 'X' ? 'O' : 'X';
+    updateStatus();
+    if (mode !== 'pvp' && current === 'O') scheduleCpu();
+  }
+
+  function getWinner(b) {
+    for (const line of LINES) {
+      const [a, c, d] = line;
+      if (b[a] && b[a] === b[c] && b[a] === b[d]) return { player: b[a], line };
+    }
+    return null;
+  }
+
+  function endGame(win) {
+    over = true;
+    if (win) {
+      win.line.forEach(i => cells[i].classList.add('win'));
+      scores[win.player]++;
+      statusEl.textContent = (mode !== 'pvp' && win.player === 'O')
+        ? 'CPU wins!' : `Player ${win.player} wins!`;
+      statusEl.style.color = 'var(--win)';
+    } else {
+      scores.D++;
+      statusEl.textContent = "It's a draw!";
+      statusEl.style.color = 'var(--text)';
+    }
+    cells.forEach(c => c.disabled = true);
+    renderScores();
+    starter = starter === 'X' ? 'O' : 'X'; // alternate who starts
+  }
+
+  function renderScores() {
+    document.getElementById('score-x').textContent = scores.X;
+    document.getElementById('score-o').textContent = scores.O;
+    document.getElementById('score-d').textContent = scores.D;
+  }
+
+  // ---------- CPU ----------
+  function scheduleCpu() {
+    cpuTimer = setTimeout(() => {
+      if (over) return;
+      const i = mode === 'hard' ? bestMove(board) : easyMove(board);
+      place(i);
+    }, 450);
+  }
+
+  function emptyIndexes(b) {
+    return b.map((v, i) => v ? null : i).filter(v => v !== null);
+  }
+
+  function easyMove(b) {
+    // Win if possible, block if needed (sometimes), else random
+    const empties = emptyIndexes(b);
+    for (const p of ['O', 'X']) {
+      for (const i of empties) {
+        const t = b.slice(); t[i] = p;
+        if (getWinner(t)) {
+          if (p === 'O' || Math.random() < 0.6) return i;
+        }
+      }
+    }
+    return empties[Math.floor(Math.random() * empties.length)];
+  }
+
+  function minimax(b, isO, depth) {
+    const w = getWinner(b);
+    if (w) return w.player === 'O' ? 10 - depth : depth - 10;
+    if (b.every(Boolean)) return 0;
+    let best = isO ? -Infinity : Infinity;
+    for (const i of emptyIndexes(b)) {
+      b[i] = isO ? 'O' : 'X';
+      const s = minimax(b, !isO, depth + 1);
+      b[i] = null;
+      best = isO ? Math.max(best, s) : Math.min(best, s);
+    }
+    return best;
+  }
+
+  function bestMove(b) {
+    let bestScore = -Infinity, move = null;
+    for (const i of emptyIndexes(b)) {
+      b[i] = 'O';
+      const s = minimax(b, false, 1);
+      b[i] = null;
+      if (s > bestScore) { bestScore = s; move = i; }
+    }
+    return move;
+  }
+
+  // ---------- Controls ----------
+  function setMode(m, btnId) {
+    mode = m;
+    document.querySelectorAll('.modes button').forEach(b => b.classList.remove('active'));
+    document.getElementById(btnId).classList.add('active');
+    scores.X = scores.O = scores.D = 0;
+    renderScores();
+    starter = 'X';
+    newRound();
+  }
+
+  document.getElementById('mode-pvp').onclick  = () => setMode('pvp',  'mode-pvp');
+  document.getElementById('mode-easy').onclick = () => setMode('easy', 'mode-easy');
+  document.getElementById('mode-hard').onclick = () => setMode('hard', 'mode-hard');
+  document.getElementById('restart').onclick = newRound;
+  document.getElementById('reset').onclick = () => {
+    scores.X = scores.O = scores.D = 0;
+    renderScores();
+    starter = 'X';
+    newRound();
+  };
+
+  newRound();
+</script>
+</body>
+</html>
